@@ -95,11 +95,16 @@ export interface UploadContext {
 }
 
 /**
- * Uploads a single image to the backend, returning the full URL.
+ * Uploads a single image to the backend, returning a URL.
+ *
+ * Returns a relative path (e.g. "/uploads/abc.jpg") so that:
+ *   - locally it resolves to http://localhost:3000/uploads/... (Vite proxy → backend)
+ *   - via ngrok it resolves to https://<ngrok>/uploads/... (Vite proxy → backend)
+ *   - in production (single-origin deploy) it resolves to https://yourdomain/uploads/...
  */
 export const uploadImage = async (file: File, context: UploadContext): Promise<string> => {
   const token = getToken();
-  
+
   // Only require token if it's NOT a registration
   if (context.entityType !== 'registrations' && !token) {
     throw new Error('Not authenticated');
@@ -111,12 +116,15 @@ export const uploadImage = async (file: File, context: UploadContext): Promise<s
   formData.append('category', context.category);
   formData.append('file', file);
 
-  const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api';
-  const BACKEND_ORIGIN = API_BASE_URL.replace('/api', '');
+  // Relative base so the request goes through the Vite proxy (dev)
+  // or the same origin (production).
+  const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
   // Choose route based on entityType
   const isRegistration = context.entityType === 'registrations';
-  const endpoint = isRegistration ? `${API_BASE_URL}/upload/public` : `${API_BASE_URL}/upload`;
+  const endpoint = isRegistration
+    ? `${API_BASE_URL}/upload/public`
+    : `${API_BASE_URL}/upload`;
 
   const headers: HeadersInit = {};
   if (token && !isRegistration) {
@@ -135,7 +143,10 @@ export const uploadImage = async (file: File, context: UploadContext): Promise<s
     throw new Error(data.message || 'Upload failed');
   }
 
-  return `${BACKEND_ORIGIN}${data.data.url}`;
+  // data.data.url is expected to be "/uploads/<filename>".
+  // Return it as-is; the browser resolves it against the current origin,
+  // which works locally, via ngrok, and in production.
+  return data.data.url as string;
 };
 
 // ============================================
